@@ -1,0 +1,120 @@
+// =============================
+//  Prisma Schema for ClearTrace
+// =============================
+
+// Data source (SQLite for local development)
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Generates Prisma Client
+generator client {
+  provider = "prisma-client-js"
+}
+
+// =============================
+//            ENUMS
+// =============================
+
+enum PlanTier {
+  FREE
+  DEVELOPER
+  TEAM
+  ENTERPRISE
+}
+
+enum UploadStatus {
+  PENDING // File uploaded, waiting to parse
+  PARSING // Parsing in progress
+  PARSED // Parsed successfully
+  GENERATING_DOCS // AI is generating docs
+  COMPLETED // All docs generated
+  FAILED // Something went wrong
+}
+
+enum SectionType {
+  OVERVIEW
+  DATA_MODEL
+  PROCESS_MODEL
+  INTERFACE
+  SECURITY_MATRIX
+  CHANGE_LOG
+  CUSTOM
+}
+
+// =============================
+//            MODELS
+// =============================
+
+// User account model
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String?
+  planTier     PlanTier @default(FREE)
+
+  uploads Upload[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Upload root record
+model Upload {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  platform        String       @default("appian")
+  status          UploadStatus @default(PENDING)
+  originalFileKey String // S3 or local file path to uploaded ZIP
+
+  parsedAt    DateTime?
+  completedAt DateTime?
+
+  objects     ParsedObject[]
+  docSections DocumentSection[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Parsed Appian object (process model, interface, record type, etc.)
+model ParsedObject {
+  id       String @id @default(cuid())
+  uploadId String
+  upload   Upload @relation(fields: [uploadId], references: [id])
+
+  platform   String  @default("appian")
+  type       String // process_model, interface, record_type, etc.
+  name       String
+  externalId String? // Appian internal id or uuid
+
+  rawStructure Json
+  relations    Json?
+
+  createdAt DateTime @default(now())
+
+  docSections DocumentSection[]
+}
+
+// Each generated documentation section for an upload
+model DocumentSection {
+  id String @id @default(cuid())
+
+  uploadId String
+  upload   Upload @relation(fields: [uploadId], references: [id])
+
+  objectId String?
+  object   ParsedObject? @relation(fields: [objectId], references: [id])
+
+  sectionType SectionType
+  title       String
+
+  content   Json // markdown, tables, diagrams, etc.
+  modelUsed String? // which LLM generated the content
+
+  createdAt DateTime @default(now())
+}
